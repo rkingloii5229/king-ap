@@ -1,5 +1,5 @@
 // ປ່ຽນເລກນີ້ທຸກຄັ້ງທີ່ອັບໂຫຼດ index.html ໃໝ່ ເພື່ອໃຫ້ໂທລະສັບໂຫຼດເວີຊັນໃໝ່
-const VERSION = 'king-ap-v3';
+const VERSION = 'king-ap-v4';
 const SHELL = ['./', './index.html', './manifest.json', './icon-180.png', './icon-192.png', './icon-512.png'];
 
 self.addEventListener('install', e => {

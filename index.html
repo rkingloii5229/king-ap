@@ -234,6 +234,28 @@ async function cloudSave(){
   }catch(e){}
   cloudBusy=false;if(cloudAgain){cloudAgain=false;cloudSave()}
 }
+/* bot inbox sync */
+const API='https://bidwtgzberrxwqymqcqy.supabase.co/functions/v1/tg';
+let ackIds=[],pushT=null,pulling=false;
+async function botPull(){
+  if(!inTG||pulling)return;pulling=true;
+  try{const r=await fetch(API+'?api=pull',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({initData:TG.initData})});
+    if(r.ok){const j=await r.json();const items=Array.isArray(j.items)?j.items:[];const have=new Set(S.tx.map(t=>t.id));let n=0;
+      items.forEach(it=>{if(!it||typeof it!=='object')return;const id=String(it.id||'');if(!id)return;ackIds.push(id);if(have.has(id))return;
+        const cur=String(it.cur||'LAK').slice(0,5);if(!S.settings.currencies.some(c=>c.code===cur)){const d=def().settings.currencies.find(c=>c.code===cur);if(d)S.settings.currencies.push(d);else return}
+        const t={id,type:it.type==='inc'?'inc':'exp',amt:num(it.amt),cur,cat:String(it.cat||''),date:/^\d{4}-\d\d-\d\d$/.test(it.date)?it.date:today(),note:String(it.note||'').slice(0,100)};
+        if(t.amt>0){S.tx.push(t);have.add(id);n++}});
+      if(n){save();render();toast(`ໄດ້ຮັບ ${n} ລາຍການຈາກ bot`)}
+    }
+  }catch(e){}
+  pulling=false;botPush();
+}
+function botPush(){
+  if(!inTG)return;clearTimeout(pushT);
+  pushT=setTimeout(async()=>{const ack=ackIds.slice();
+    try{const r=await fetch(API+'?api=push',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({initData:TG.initData,state:S,ack})});if(r.ok)ackIds=ackIds.filter(i=>!ack.includes(i))}catch(e){}
+  },2500);
+}
 function applyTheme(){if(!inTG)return;const dark=TG.colorScheme==='dark';document.documentElement.dataset.theme=dark?'dark':'light';const c=dark?'#0d0f13':'#f3f4f7';try{if(tgv('6.1')){TG.setHeaderColor(c);TG.setBackgroundColor(c)}}catch(e){}}
 if(inTG){try{TG.ready();TG.expand();applyTheme();TG.onEvent('themeChanged',applyTheme);if(tgv('6.1'))TG.BackButton.onClick(()=>{if(!$('#sheet').hidden)closeSheet()});}catch(e){}}
 
@@ -243,9 +265,10 @@ function flush(){
   if(DB)idbPut('state',snap).catch(()=>{});
   try{localStorage.setItem('kingap',JSON.stringify(snap))}catch(e){}
   if(cloudOK){clearTimeout(cloudT);cloudT=setTimeout(cloudSave,1500)}
+  botPush();
 }
 function save(){S.updated=Date.now();clearTimeout(saveT);saveT=setTimeout(flush,250)}
-document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='hidden'){if(saveT)flush();if(cloudT){clearTimeout(cloudT);cloudT=null;cloudSave()}}});
+document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible')botPull();if(document.visibilityState==='hidden'){if(saveT)flush();if(cloudT){clearTimeout(cloudT);cloudT=null;cloudSave()}}});
 window.addEventListener('pagehide',()=>{if(saveT)flush()});
 
 /* ---------- money helpers ---------- */
@@ -649,7 +672,7 @@ function settingsSheet(){
     <label class="btn ghost" style="display:grid;place-items:center;margin-top:10px">ນຳເຂົ້າຈາກໄຟລ໌ສຳຮອງ<input type="file" id="imp" accept=".json,application/json" hidden></label>
     <details style="margin-top:10px"><summary class="note" style="cursor:pointer;min-height:32px">ນຳເຂົ້າໂດຍວາງຂໍ້ຄວາມສຳຮອງ</summary><textarea id="impT" rows="3" placeholder="ວາງຂໍ້ມູນສຳຮອງທີ່ກັອບປີ້ໄວ້" style="margin-top:6px"></textarea><button class="btn ghost" data-s="impT" style="margin-top:6px">ນຳເຂົ້າ</button></details>
     <button class="btn danger" style="margin-top:10px" data-s="reset">ລຶບຂໍ້ມູນທັງໝົດ</button>
-    <p class="note" style="text-align:center;margin-top:16px">King ap v1.2</p>`};
+    <p class="note" style="text-align:center;margin-top:16px">King ap v1.3</p>`};
   b.oninput=e=>{const t=e.target;
     if(t.id==='sN'){st.name=t.value.trim()||'ຂ້ອຍ';save()}
     else if(t.id==='sW'){const n=Math.round(num(t.value));if(n>0&&n<40){st.waterGoal=n;save()}}
@@ -713,11 +736,12 @@ load().then(async v=>{
   S=merge(v);
   if(inTG&&S.settings.name==='ຂ້ອຍ'){const u=TG.initDataUnsafe&&TG.initDataUnsafe.user;if(u&&u.first_name)S.settings.name=String(u.first_name).slice(0,30)}
   render();
-  if(!cloudOK)return;
+  if(!cloudOK){botPull();return}
   try{const c=await cloudLoad();
     if(c&&(+c.t||0)>(+S.updated||0)){lastChunks=c.ch;S=merge(c.v);flush();render()}
     else{if(c)lastChunks=c.ch;if(S.updated)cloudSave()}
   }catch(e){}
+  botPull();
 }).catch(()=>render());
 if(navigator.storage&&navigator.storage.persist)navigator.storage.persist().catch(()=>{});
 if('serviceWorker' in navigator&&location.protocol!=='file:')navigator.serviceWorker.register('sw.js').catch(()=>{});
